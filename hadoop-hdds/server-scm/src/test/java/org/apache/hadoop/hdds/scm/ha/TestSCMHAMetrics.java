@@ -19,6 +19,7 @@ package org.apache.hadoop.hdds.scm.ha;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.hadoop.metrics2.impl.MetricsCollectorImpl;
 import org.junit.jupiter.api.AfterEach;
@@ -42,7 +43,7 @@ class TestSCMHAMetrics {
   @Test
   public void testGetMetricsWithLeader() {
     // GIVEN AND WHEN
-    SCMHAMetrics scmhaMetrics = SCMHAMetrics.create(NODE_ID, NODE_ID);
+    SCMHAMetrics scmhaMetrics = SCMHAMetrics.create(NODE_ID, () -> true);
     scmhaMetrics.getMetrics(METRICS_COLLECTOR, true);
 
     // THEN
@@ -51,14 +52,27 @@ class TestSCMHAMetrics {
 
   @Test
   public void testGetMetricsWithFollower() {
-    // GIVEN
-    String leaderId = "scm" + RandomStringUtils.secure().nextNumeric(5);
-
-    // WHEN
-    SCMHAMetrics scmhaMetrics = SCMHAMetrics.create(NODE_ID, leaderId);
+    // GIVEN AND WHEN
+    SCMHAMetrics scmhaMetrics = SCMHAMetrics.create(NODE_ID, () -> false);
     scmhaMetrics.getMetrics(METRICS_COLLECTOR, true);
 
     // THEN
+    assertEquals(0, scmhaMetrics.getSCMHAMetricsInfoLeaderState());
+  }
+
+  @Test
+  public void testLeaderStateFollowsLeaderChanges() {
+    // GIVEN
+    AtomicBoolean isLeader = new AtomicBoolean(false);
+    SCMHAMetrics scmhaMetrics = SCMHAMetrics.create(NODE_ID, isLeader::get);
+    assertEquals(0, scmhaMetrics.getSCMHAMetricsInfoLeaderState());
+
+    // WHEN the SCM becomes leader, THEN
+    isLeader.set(true);
+    assertEquals(1, scmhaMetrics.getSCMHAMetricsInfoLeaderState());
+
+    // WHEN the SCM steps down, THEN
+    isLeader.set(false);
     assertEquals(0, scmhaMetrics.getSCMHAMetricsInfoLeaderState());
   }
 

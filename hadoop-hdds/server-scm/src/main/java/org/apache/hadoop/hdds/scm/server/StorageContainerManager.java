@@ -1592,8 +1592,10 @@ public final class StorageContainerManager extends ServiceRuntimeInfoImpl
 
     setStartTime();
 
-    RaftPeerId leaderId = getScmHAManager().getRatisServer().getLeaderId();
-    scmHAMetricsUpdate(Objects.toString(leaderId, null));
+    // The leader state is read from Ratis whenever the metrics are collected, so leader changes need no update.
+    final RaftPeerId scmPeerId = RaftPeerId.valueOf(getScmId());
+    scmHAMetrics = SCMHAMetrics.create(getScmId(),
+        () -> scmPeerId.equals(getScmHAManager().getRatisServer().getLeaderId()));
 
     if (scmCertificateClient != null) {
       // In case root CA certificate is rotated during this SCM is offline
@@ -2348,13 +2350,6 @@ public final class StorageContainerManager extends ServiceRuntimeInfoImpl
     }
     return getScmHAManager().getRatisServer().getDivision()
         .getGroup().getPeer(RaftPeerId.valueOf(scmId)) != null;
-  }
-
-  public void scmHAMetricsUpdate(String leaderId) {
-    // unregister, in case metrics already exist
-    // so that the metric tags will get updated.
-    SCMHAMetrics.unRegister();
-    scmHAMetrics = SCMHAMetrics.create(getScmId(), leaderId);
   }
 
   @Override

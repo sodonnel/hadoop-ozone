@@ -18,6 +18,7 @@
 package org.apache.hadoop.hdds.scm.ha;
 
 import com.google.common.annotations.VisibleForTesting;
+import java.util.function.BooleanSupplier;
 import org.apache.hadoop.metrics2.MetricsCollector;
 import org.apache.hadoop.metrics2.MetricsInfo;
 import org.apache.hadoop.metrics2.MetricsRecordBuilder;
@@ -34,21 +35,23 @@ import org.apache.hadoop.ozone.OzoneConsts;
 public final class SCMHAMetrics implements MetricsSource {
 
   private static final String SOURCE_NAME = SCMHAMetrics.class.getSimpleName();
-  private final SCMHAMetricsInfo scmHAMetricsInfo = new SCMHAMetricsInfo();
   private final String currNodeId;
-  private final String leaderId;
+  private final BooleanSupplier isLeader;
 
-  private SCMHAMetrics(String currNodeId, String leaderId) {
+  private SCMHAMetrics(String currNodeId, BooleanSupplier isLeader) {
     this.currNodeId = currNodeId;
-    this.leaderId = leaderId;
+    this.isLeader = isLeader;
   }
 
   /**
-   * Creates and returns SCMHAMetrics instance.
+   * Creates and registers the SCMHAMetrics instance, replacing any registered before: the SCMs of a mini cluster share
+   * the metrics system.
+   * @param isLeader whether the SCM is the leader, read whenever the metrics are collected
    * @return SCMHAMetrics
    */
-  public static SCMHAMetrics create(String nodeId, String leaderId) {
-    SCMHAMetrics metrics = new SCMHAMetrics(nodeId, leaderId);
+  public static synchronized SCMHAMetrics create(String nodeId, BooleanSupplier isLeader) {
+    unRegister();
+    SCMHAMetrics metrics = new SCMHAMetrics(nodeId, isLeader);
     return DefaultMetricsSystem.instance()
         .register(SOURCE_NAME, "SCM HA metrics", metrics);
   }
@@ -56,17 +59,13 @@ public final class SCMHAMetrics implements MetricsSource {
   /**
    * Unregisters the metrics instance.
    */
-  public static void unRegister() {
+  public static synchronized void unRegister() {
     DefaultMetricsSystem.instance().unregisterSource(SOURCE_NAME);
   }
 
   @Override
-  public synchronized void getMetrics(MetricsCollector collector, boolean all) {
-    // Check current node state (1 leader, 0 follower)
-    int state = currNodeId.equals(leaderId) ? 1 : 0;
-    scmHAMetricsInfo.setNodeId(currNodeId);
-    scmHAMetricsInfo.setScmHALeaderState(state);
-
+  public void getMetrics(MetricsCollector collector, boolean all) {
+    final int state = getSCMHAMetricsInfoLeaderState();
     MetricsRecordBuilder recordBuilder = collector.addRecord(SOURCE_NAME);
     recordBuilder
         .tag(SCMHAMetricsInfo.NODE_ID, currNodeId)
@@ -76,16 +75,17 @@ public final class SCMHAMetrics implements MetricsSource {
 
   @VisibleForTesting
   public String getSCMHAMetricsInfoNodeId() {
-    return scmHAMetricsInfo.getNodeId();
+    return currNodeId;
   }
 
+  /** @return the current node state: 1 leader, 0 follower. */
   @VisibleForTesting
   public int getSCMHAMetricsInfoLeaderState() {
-    return scmHAMetricsInfo.getScmHALeaderState();
+    return isLeader.getAsBoolean() ? 1 : 0;
   }
 
   /**
-   * Metrics value holder.
+   * Metrics info.
    */
   private static final class SCMHAMetricsInfo {
 
@@ -94,23 +94,5 @@ public final class SCMHAMetrics implements MetricsSource {
             "state of SCM node (1 leader, 0 follower");
     private static final MetricsInfo NODE_ID = Interns.info("NodeId",
         "SCM node Id");
-    private int scmHALeaderState;
-    private String nodeId;
-
-    public int getScmHALeaderState() {
-      return scmHALeaderState;
-    }
-
-    public void setScmHALeaderState(int scmHALeaderState) {
-      this.scmHALeaderState = scmHALeaderState;
-    }
-
-    public String getNodeId() {
-      return nodeId;
-    }
-
-    public void setNodeId(String nodeId) {
-      this.nodeId = nodeId;
-    }
   }
 }
